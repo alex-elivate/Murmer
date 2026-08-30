@@ -63,12 +63,43 @@ ditto -c -k --keepParent "$APP_DIR" "$APP_ZIP"
 
 # --- Build, sign, and notarize a DMG --------------------------------------
 DMG="$DIST_DIR/Murmer-$VERSION.dmg"
+RW_DMG="$DIST_DIR/Murmer-rw.dmg"
 DMG_STAGE="$(mktemp -d)"
 cp -R "$APP_DIR" "$DMG_STAGE/"
 ln -s /Applications "$DMG_STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -volname "Murmer" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG"
+rm -f "$RW_DMG"
+hdiutil create -volname "Murmer" -srcfolder "$DMG_STAGE" -ov -format UDRW -size 20m "$RW_DMG"
 rm -rf "$DMG_STAGE"
+
+# Lay out the classic drag-to-Applications window: fixed icon view, app on
+# the left, Applications shortcut on the right. Scripting Finder needs a
+# one-time Automation approval for the terminal running this script.
+hdiutil attach "$RW_DMG" -readwrite -noverify -noautoopen
+osascript <<'OSA'
+tell application "Finder"
+    tell disk "Murmer"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set the bounds of container window to {200, 200, 780, 500}
+        set viewOptions to the icon view options of container window
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to 110
+        set text size of viewOptions to 13
+        set position of item "Murmer.app" of container window to {150, 130}
+        set position of item "Applications" of container window to {430, 130}
+        update without registering applications
+        delay 2
+        close
+    end tell
+end tell
+OSA
+sync
+hdiutil detach /Volumes/Murmer
+rm -f "$DMG"
+hdiutil convert "$RW_DMG" -format UDZO -o "$DMG"
+rm -f "$RW_DMG"
 
 codesign --force --timestamp --sign "$DEV_ID" "$DMG"
 echo "Submitting DMG to Apple notary service..."
